@@ -5,7 +5,7 @@ import { printError } from "../shared/ui.js";
 
 // Bumped by release-please on every release — keep the trailing annotation,
 // it is what holds this in sync with package.json. Do not edit by hand.
-const VERSION = "0.2.0"; // x-release-please-version
+const VERSION = "0.2.1"; // x-release-please-version
 
 createProgram(VERSION)
   .parseAsync(process.argv)
