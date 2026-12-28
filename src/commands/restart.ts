@@ -1,22 +1,22 @@
-import { existsSync } from "node:fs";
+import type { Command } from "commander";
 
-import { ensureLinux, ensureRoot } from "../lib/system.js";
-import { composeRestart } from "../lib/docker.js";
-import { fail, log } from "../lib/ui.js";
+import { installedInstanceAt } from "../deploykit/instance.js";
+import { log } from "../shared/ui.js";
+import { ensureLinux, ensureRoot } from "../system/host.js";
+import { dirOption, type IDirOptions } from "./shared-options.js";
 
-import { COMPOSE_FILE, DEPLOYKIT_DIR_DEFAULT } from "../constants.js";
-
-export interface IRestartOptions {
-  dir?: string;
-}
-
-export const runRestart = async (raw: IRestartOptions): Promise<void> => {
+const runRestart = async ({ dir }: IDirOptions): Promise<void> => {
   ensureLinux();
   ensureRoot();
-  const dir = raw.dir ?? DEPLOYKIT_DIR_DEFAULT;
-  if (!existsSync(dir)) {
-    fail(`DeployKit not found at ${dir}.`);
-  }
-  await composeRestart({ cwd: dir, file: COMPOSE_FILE });
+  const { compose } = installedInstanceAt(dir);
+  await compose.restart();
   log("Restarted.");
+};
+
+export const registerRestart = (program: Command): void => {
+  program
+    .command("restart")
+    .description("Restart all DeployKit services")
+    .addOption(dirOption())
+    .action(runRestart);
 };
