@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { platform } from "node:os";
 
+import { CliError } from "../shared/errors.js";
+import { log, warn } from "../shared/ui.js";
 import { run } from "./exec.js";
 
-import { fail, log, warn } from "./ui.js";
-
-export interface ISystemInfo {
+interface ISystemInfo {
   prettyName: string;
   totalMemMb: number | null;
   freeDiskGb: number | null;
@@ -13,7 +13,7 @@ export interface ISystemInfo {
 
 export const ensureLinux = (): void => {
   if (platform() !== "linux") {
-    fail(
+    throw new CliError(
       "DeployKit CLI only runs on Linux. Connect to your VPS via SSH and run it there.",
     );
   }
@@ -21,7 +21,7 @@ export const ensureLinux = (): void => {
 
 export const ensureRoot = (): void => {
   if (process.getuid?.() !== 0) {
-    fail("Please run as root or with sudo.");
+    throw new CliError("Please run as root or with sudo.");
   }
 };
 
@@ -50,7 +50,7 @@ const readFreeDiskGb = async (): Promise<number | null> => {
   return Number.isFinite(value) ? value : null;
 };
 
-export const collectSystemInfo = async (): Promise<ISystemInfo> => {
+const collectSystemInfo = async (): Promise<ISystemInfo> => {
   const [prettyName, totalMemMb, freeDiskGb] = await Promise.all([
     readOsRelease(),
     readTotalMemMb(),
@@ -59,7 +59,8 @@ export const collectSystemInfo = async (): Promise<ISystemInfo> => {
   return { prettyName, totalMemMb, freeDiskGb };
 };
 
-export const reportSystemInfo = (sys: ISystemInfo): void => {
+export const reportSystemInfo = async (): Promise<void> => {
+  const sys = await collectSystemInfo();
   log(`OS: ${sys.prettyName}`);
   const ram = sys.totalMemMb !== null ? `${sys.totalMemMb}MB` : "unknown";
   const disk = sys.freeDiskGb !== null ? `${sys.freeDiskGb}GB free` : "unknown";

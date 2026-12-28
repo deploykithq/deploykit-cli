@@ -7,13 +7,14 @@ npm install -g @deploykit/cli
 sudo deploykit install --domain deploy.example.com --email you@example.com
 ```
 
-This is a native Node port of the `curl | sh` installer that ships with DeployKit. Everything the shell installer does — installing Docker, cloning the repo, generating secrets, building containers, bootstrapping the admin account — is reproduced here as a typed, scriptable CLI.
+It installs Docker, clones the repo, generates the secrets, builds the containers, and bootstraps the admin account.
 
 ---
 
 ## Requirements
 
 - A Linux VPS (Ubuntu, Debian, RHEL, Alpine)
+- 1 vCPU, 1 GB RAM, 10 GB disk
 - Root or `sudo`
 - Node.js >= 20 on the VPS (only needed to run the CLI itself; everything else is installed for you)
 - Ports 80 and 443 reachable from the public internet
@@ -87,6 +88,10 @@ sudo deploykit update --tag v0.2.0    # pin (or roll back) to a release
 sudo deploykit update --branch master # track unreleased code
 ```
 
+Variables that newer releases need and your `.env` lacks (such as
+`REDIS_PASSWORD`, required since DeployKit 0.6.0) are added automatically.
+Values you already set are never changed.
+
 ### `deploykit status`
 
 Lists running containers via `docker compose ps`.
@@ -113,7 +118,10 @@ sudo deploykit restart
 
 ### `deploykit uninstall`
 
-Stops the stack and removes the installation. Add `--delete-data` to wipe Postgres/Redis volumes and backups.
+Stops the stack and removes the installation. The data volumes, the backups, and
+`.env` (without which the database cannot be read) are kept, and a later
+`deploykit install` reuses them. Add `--delete-data` to wipe all of it.
+Containers you deployed with DeployKit are never touched.
 
 ```bash
 sudo deploykit uninstall --yes
@@ -129,6 +137,29 @@ Directory:  /opt/deploykit
 
 Make sure an `A` record points your domain to the server's public IP — Traefik issues a Let's Encrypt cert on first request.
 
+## Configuration
+
+`install` writes `/opt/deploykit/.env` with everything the stack requires:
+`DOMAIN`, `ACME_EMAIL`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `REDIS_PASSWORD`,
+`JWT_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY`, `WEBHOOK_SECRET`, and
+`TRUST_PROXY`. Back this file up: losing `ENCRYPTION_KEY` makes the stored
+secrets unreadable.
+
+You can add these optional variables:
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `TEMPLATES_BASE_DOMAIN` | Wildcard domain for one-click templates, e.g. `apps.example.com` | — |
+| `PUBLIC_IP` | Server IPv4, for `sslip.io` template hostnames when there is no wildcard domain (HTTP only) | — |
+| `TEMPLATES_REGISTRY_URL` | Alternative template registry | public catalogue |
+| `GAME_PORT_RANGE` | Host ports offered to game servers | `20000-40000` |
+| `GAME_UPLOAD_MAX_BYTES` | Largest game file upload | `268435456` |
+| `AUDIT_RETENTION_DAYS` | Days to keep audit logs | `90` |
+| `SCAN_ENABLED` | `true` scans built images with Trivy | off |
+
+Run `sudo deploykit update` after editing the file. `restart` is not enough: the
+containers have to be rebuilt to pick up the changes.
+
 ## Development
 
 ```bash
@@ -142,6 +173,29 @@ npm test                         # vitest
 ```
 
 The CLI itself is pure Node (no shell scripts) so you can lint and build it from any OS, but the runtime ops (Docker, systemctl, apt-get) only succeed on Linux.
+
+### Project structure
+
+```text
+src/
+├── bin/deploykit.ts   Entry point: version and error output
+├── program.ts         List of commands
+├── commands/          One file per command: its flags and what it does, in order
+│   └── install/       index (the 7 steps), options (flags + prompts), steps
+├── deploykit/         What the CLI knows about DeployKit: .env, releases, source, API
+├── system/            Wrappers over host tools: docker, compose, git, exec
+└── shared/            Terminal output, errors, polling
+```
+
+Imports only go down that list: `commands` → `deploykit` → `system` → `shared`.
+
+- **New command:** create `commands/<name>.ts` exporting `register<Name>` and add
+  it to `COMMANDS` in `program.ts`.
+- **New variable in `.env`:** add it to `renderEnv` and, if existing installs need
+  it, to `backfillEnv`, both in `deploykit/env-file.ts`.
+- **Change in `docker-compose.prod.yml`** (names, volumes, ports): update
+  `deploykit/constants.ts`.
+- **Errors:** throw `CliError`; never call `process.exit` outside `bin/`.
 
 ## Releasing
 
